@@ -6,12 +6,12 @@ import time
 
 
 # flags
-SANITISE_REGISTER = False # set to ture if exra register accessses need to be translated to aliased pointer accessses
+SANITISE_REGISTER = True # set to ture if exra register accessses need to be translated to aliased pointer accessses
 
 
 
-BLOCK_M = 4
-BLOCK_N = 4
+BLOCK_M = 8
+BLOCK_N = 8
 
 
 START_REG = 1
@@ -56,33 +56,41 @@ def mac(inst, i_a, j_b ):
     instructions.append(add)
 
 def reset_n_store_C():
+    instructions_reset_C.append(Instruction("POINTER", rd=P2, rs1=regblock_c.start))
+    instructions_store_C.append(Instruction("POINTER", rd=P2, rs1=regblock_c.start))
+
+
     for m in range(BLOCK_M):
         for n in range(BLOCK_N):
             c[m][n] = regblock_c.allocate()
-            instructions_reset_C.append(Instruction("STATIC", inst = f"fmv.d.x  f{c[m][n]}, x0"))
-            instructions_store_C.append(Instruction("STATIC", inst = f"fsd f{c[m][n]}, {(m*BLOCK_N + n)*DTYPE_SIZE}(%0)"))
+            # instructions_reset_C.append(Instruction("STATIC", inst = f"fmv.d.x  f{c[m][n]}, x0"))
+            # instructions_store_C.append(Instruction("STATIC", inst = f"fsd f{c[m][n]}, {(n)*DTYPE_SIZE}(%{m})"))
+
+            instructions_reset_C.append(Instruction("STATIC", inst = f"fmv.d.x  f29, x0"))
+            instructions_store_C.append(Instruction("STATIC", inst = f"fsd f29, {(n)*DTYPE_SIZE}(%{m})"))
 
 
-def sanitization():
+
+def sanitise(instructions_set):
     # poitner sanitization to translate the extra regsiter accessses to the aliased pointer
-    for inst in instructions:
+    for inst in instructions_set:
         if not SANITISE_REGISTER:
             break
         if inst.type != "POINTER":  
             if inst.rs1 is not None and not isinstance(inst.rs1, str):
-                if REG_B_START <= inst.rs1 <= REG_B_START+BLOCK_N-1:
+                if regblock_b.start <= inst.rs1 <= regblock.end:
                     inst.rs1 = P1
-                elif REG_C_START <= inst.rs1 <= REG_C_START+(BLOCK_M*BLOCK_N):
+                elif regblock_c.start <= inst.rs1 <= regblock_b.end:
                     inst.rs1 = P2
             if inst.rs2 is not None and not isinstance(inst.rs2, str):
-                if REG_B_START <= inst.rs2 <= REG_B_START+BLOCK_N-1:
+                if regblock_b.start <= inst.rs2 <= regblock_b.start:
                     inst.rs2 = P1
-                elif REG_C_START <= inst.rs2 <= REG_C_START+(BLOCK_M*BLOCK_N):
+                elif regblock_c.start <= inst.rs2 <= regblock_c.end:
                     inst.rs2 = P2
             if inst.rd is not None and not isinstance(inst.rd, str):
-                if REG_B_START <= inst.rd <= REG_B_START+BLOCK_N-1:
+                if regblock_b.start <= inst.rd <= regblock_b.end:
                     inst.rd = P1
-                elif REG_C_START <= inst.rd <= REG_C_START+(BLOCK_M*BLOCK_N):
+                elif regblock_c.start <= inst.rd <= regblock_c.end :
                     inst.rd = P2
 
 
@@ -90,11 +98,12 @@ def sanitization():
 # generate instructions   
 
 # reset the pointer of the C matrix
-instructions.append(Instruction("POINTER", rd=P1, rs1=REG_B_START))
-instructions.append(Instruction("POINTER", rd=P2, rs1=REG_C_START))
+instructions.append(Instruction("POINTER", rd=P1, rs1=regblock_b.start))
+instructions.append(Instruction("POINTER", rd=P2, rs1=regblock_c.start))
 
 reset_n_store_C()
 temp = regblock_temp.allocate()
+
 for m in range(BLOCK_M):
     regblock_a.reset()
     # load elements from B in the first run
@@ -108,11 +117,13 @@ for m in range(BLOCK_M):
         mac("__", m, n)
 
 
+sanitise(instructions)
+
 
 # cobbbering does not work yet
 reset_c = {"insts":"", "clob":set()}
 for inst in instructions_reset_C:
-    reset_c["clob"] = reset_c["clob"].union(inst.get_registers())
+    # reset_c["clob"] = reset_c["clob"].union(inst.get_registers())
     reset_c["insts"] = reset_c["insts"] + inst.to_string() + '\n'
 
 

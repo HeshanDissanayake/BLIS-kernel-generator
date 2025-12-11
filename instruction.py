@@ -29,7 +29,7 @@ class Instruction:
     def to_string(self):
         
         if self.type == "POINTER":
-            return " "
+            return "\"regsw_c x0, 0(x0)\\n\"" # temporaraly dummy pointers are added
             return f"\n\"regsw_c x1, {self.rs1}(f{self.rd})\\n\""
 
         if self.type == "STATIC":
