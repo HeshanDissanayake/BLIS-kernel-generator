@@ -1,18 +1,21 @@
 import numpy as np
+import argparse
 from instruction import Instruction 
 from regblock import Regblock   
-from template import asm
+import template 
 import time
 
+parser = argparse.ArgumentParser(description="BLIS kernel generator")
+parser.add_argument("--mr", type=int, required=True, help="Register block size M (MR)")
+parser.add_argument("--nr", type=int, required=True, help="Register block size N (NR)")
+args = parser.parse_args()
 
 # flags
 SANITISE_REGISTER = True # set to ture if exra register accessses need to be translated to aliased pointer accessses
 
 
-
-BLOCK_M = 8
-BLOCK_N = 8
-
+BLOCK_M = args.mr
+BLOCK_N = args.nr
 
 START_REG = 1
 REG_B_START = 0
@@ -66,7 +69,7 @@ def reset_n_store_C():
             # instructions_reset_C.append(Instruction("STATIC", inst = f"fmv.d.x  f{c[m][n]}, x0"))
             # instructions_store_C.append(Instruction("STATIC", inst = f"fsd f{c[m][n]}, {(n)*DTYPE_SIZE}(%{m})"))
 
-            instructions_reset_C.append(Instruction("STATIC", inst = f"fmv.d.x  f29, x0"))
+            instructions_reset_C.append(Instruction("STATIC", inst = f"fld f29, {(n)*DTYPE_SIZE}(%{m})"))
             instructions_store_C.append(Instruction("STATIC", inst = f"fsd f29, {(n)*DTYPE_SIZE}(%{m})"))
 
 
@@ -106,6 +109,7 @@ temp = regblock_temp.allocate()
 
 for m in range(BLOCK_M):
     regblock_a.reset()
+    
     # load elements from B in the first run
     if m==0:
         for n in range(BLOCK_N):
@@ -136,11 +140,20 @@ for inst in instructions_store_C:
     store_c["insts"] = store_c["insts"] + inst.to_string() + '\n'
 
 
-file = open("asm.s", "w")
-file.write(asm(reset_c["insts"], list(reset_c["clob"])))
+file = open(f"bli_dgemm_regsw_{BLOCK_M}x{BLOCK_N}.c", "w")
 
-file.write("\n\n\n\n")
-file.write(asm(body["insts"], list(body["clob"])))
+# make this pattern "r"(C+rs_c*0),"r"(C+rs_c), "r"(C+rs_c*2), "r"(C+rs_c*3) 
+arg = ""
+for i in range(BLOCK_M):
+    arg = arg + f'"r"(C+rs_c*{i}), '
+arg = arg.rstrip(", ") 
 
-file.write("\n\n\n\n")
-file.write(asm(store_c["insts"], list(store_c["clob"])))
+
+#C loading
+load_c = template.asm_body(reset_c["insts"], arg)
+body = template.asm_body(body["insts"], '"r"(a), "r"(b)')
+save_c = template.asm_body(store_c["insts"], arg)
+
+final_kernel = template.gen_file(mr=BLOCK_M, nr=BLOCK_N, load_c=load_c, compute=body, save_c=save_c)
+
+file.write(final_kernel)
