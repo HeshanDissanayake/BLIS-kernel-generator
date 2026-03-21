@@ -8,6 +8,7 @@ import time
 parser = argparse.ArgumentParser(description="BLIS kernel generator")
 parser.add_argument("--mr", type=int, required=True, help="Register block size M (MR)")
 parser.add_argument("--nr", type=int, required=True, help="Register block size N (NR)")
+parser.add_argument("--out", type=str, default=".", help="Output directory for the generated file")
 args = parser.parse_args()
 
 # flags
@@ -42,13 +43,16 @@ regblock_c = Regblock("C", regblock_b.end, BLOCK_M * BLOCK_N)
 
 #instruction queue
 instructions = []
+instructions_load_a = []
+instructions_load_b = []
+
 instructions_reset_C = []
 instructions_store_C = []
 
 def mac(inst, i_a, j_b ):
     if  a[i_a][0] == -1:
         a[i_a][0] = regblock_a.allocate()
-        instructions.append(Instruction("LOAD", rd=a[i_a][0], rs1="%0", imm=i_a*DTYPE_SIZE))
+        instructions_load_a.append(Instruction("LOAD", rd=a[i_a][0], rs1="%0", imm=i_a*DTYPE_SIZE))
 
     # b[0][j_b] = regblock_b.allocate()
 
@@ -114,7 +118,7 @@ for m in range(BLOCK_M):
     if m==0:
         for n in range(BLOCK_N):
             b[0][n] = regblock_b.allocate()
-            instructions.append(Instruction("LOAD", rd=b[0][n], rs1="%1", imm=n*DTYPE_SIZE))
+            instructions_load_b.append(Instruction("LOAD", rd=b[0][n], rs1="%1", imm=n*DTYPE_SIZE))
    
     instructions.append(Instruction("POINTER", rd=P1, rs1=REG_B_START))
     for n in range(BLOCK_N):
@@ -123,6 +127,9 @@ for m in range(BLOCK_M):
 
 sanitise(instructions)
 
+sanitise(instructions_load_a)
+sanitise(instructions_load_b)
+
 
 # cobbbering does not work yet
 reset_c = {"insts":"", "clob":set()}
@@ -130,6 +137,15 @@ for inst in instructions_reset_C:
     # reset_c["clob"] = reset_c["clob"].union(inst.get_registers())
     reset_c["insts"] = reset_c["insts"] + inst.to_string() + '\n'
 
+load_a = {"insts":"", "clob":set()}
+for inst in instructions_load_a:
+    # reset_c["clob"] = reset_c["clob"].union(inst.get_registers())
+    load_a["insts"] = load_a["insts"] + inst.to_string() + '\n'
+
+load_b = {"insts":"", "clob":set()}
+for inst in instructions_load_b:
+    # reset_c["clob"] = reset_c["clob"].union(inst.get_registers())
+    load_b["insts"] = load_b["insts"] + inst.to_string() + '\n'
 
 body = {"insts":"", "clob":set()}
 for inst in instructions:
@@ -140,7 +156,9 @@ for inst in instructions_store_C:
     store_c["insts"] = store_c["insts"] + inst.to_string() + '\n'
 
 
-file = open(f"bli_dgemm_regsw_{BLOCK_M}x{BLOCK_N}.c", "w")
+import os
+os.makedirs(args.out, exist_ok=True)
+file = open(os.path.join(args.out, f"bli_dgemm_regsw_{BLOCK_M}x{BLOCK_N}.c"), "w")
 
 # make this pattern "r"(C+rs_c*0),"r"(C+rs_c), "r"(C+rs_c*2), "r"(C+rs_c*3) 
 arg = ""
@@ -151,7 +169,7 @@ arg = arg.rstrip(", ")
 
 #C loading
 load_c = template.asm_body(reset_c["insts"], arg)
-body = template.asm_body(body["insts"], '"r"(a), "r"(b)')
+body = template.asm_body(load_a["insts"] +"\n\n" + load_b["insts"] +"\n\n" + body["insts"], '"r"(a), "r"(b)')
 save_c = template.asm_body(store_c["insts"], arg)
 
 final_kernel = template.gen_file(mr=BLOCK_M, nr=BLOCK_N, load_c=load_c, compute=body, save_c=save_c)
