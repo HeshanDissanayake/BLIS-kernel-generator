@@ -89,17 +89,19 @@ def sanitise(instructions_set):
                     inst.rs1 = P1
                 elif regblock_c.start <= inst.rs1 <= regblock_b.end:
                     inst.rs1 = P2
+                inst.rs1 = inst.rs1 % 32
             if inst.rs2 is not None and not isinstance(inst.rs2, str):
                 if regblock_b.start <= inst.rs2 <= regblock_b.start:
                     inst.rs2 = P1
                 elif regblock_c.start <= inst.rs2 <= regblock_c.end:
                     inst.rs2 = P2
+                inst.rs2 = inst.rs2 % 32
             if inst.rd is not None and not isinstance(inst.rd, str):
                 if regblock_b.start <= inst.rd <= regblock_b.end:
                     inst.rd = P1
                 elif regblock_c.start <= inst.rd <= regblock_c.end :
                     inst.rd = P2
-
+                inst.rd = inst.rd % 32
 
 
 # generate instructions   
